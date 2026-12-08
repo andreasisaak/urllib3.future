@@ -15,7 +15,13 @@ from test import requires_network
 from test.conftest import DNSHTTPSServer, DNSQUICServer, DNSTLSServer, DNSUDPServer
 from urllib3 import ConnectionInfo, HttpVersion
 from urllib3.contrib.anytls import ssl
+from urllib3._constant import (
+    IP_LINUX_MTU_DISCOVER,
+    IPV6_LINUX_MTU_DISCOVER,
+    LINUX_PMTUDISC_PROBE,
+)
 from urllib3.contrib.resolver import ProtocolResolver
+from urllib3.util.connection import HAS_IPV6
 from urllib3.contrib.resolver._async import (
     AsyncBaseResolver,
     AsyncManyResolver,
@@ -3064,3 +3070,33 @@ async def test_async_udp_answer_collected_at_read_lock_deadline(
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
         await resolver.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux socket option")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "family, host, level, option",
+    [
+        (socket.AF_INET, "127.0.0.1", socket.IPPROTO_IP, IP_LINUX_MTU_DISCOVER),
+        (socket.AF_INET6, "::1", socket.IPPROTO_IPV6, IPV6_LINUX_MTU_DISCOVER),
+    ],
+)
+async def test_udp_connection_does_not_fragment(
+    family: socket.AddressFamily, host: str, level: int, option: int
+) -> None:
+    """QUIC datagrams must not be fragmented (RFC 9000 section 14).
+
+    On Linux the qh3 transport sets this through quinn-udp; the test keeps the
+    asyncio path on par with the synchronous one.
+    """
+    if family == socket.AF_INET6 and not HAS_IPV6:
+        pytest.skip("IPv6 unavailable")
+    with socket.socket(family, socket.SOCK_DGRAM) as peer:
+        peer.bind((host, 0))
+        sock = await SystemResolver().create_connection(
+            peer.getsockname()[:2], socket_kind=socket.SOCK_DGRAM
+        )
+        try:
+            assert sock.getsockopt(level, option) == LINUX_PMTUDISC_PROBE
+        finally:
+            sock.close()

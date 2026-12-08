@@ -244,6 +244,14 @@ UDP_LINUX_GRO: int = 104
 UDP_LINUX_SEGMENT: int = 103
 UDP_MAX_RECV_BURST: int = 64
 
+# Linux path MTU discovery mode of a socket (linux/in.h, linux/in6.h). Python
+# does not export these. PROBE sets DF and ignores the cached path MTU, so the
+# kernel never fragments a QUIC datagram (RFC 9000 section 14) and qh3 keeps
+# doing its own DPLPMTUD (RFC 8899).
+IP_LINUX_MTU_DISCOVER: int = 10
+IPV6_LINUX_MTU_DISCOVER: int = 23
+LINUX_PMTUDISC_PROBE: int = 3
+
 # Mozilla TLS recommendations for ciphers
 # General-purpose servers with a variety of clients, recommended for almost all systems.
 MOZ_INTERMEDIATE_CIPHERS: str = "ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:DHE-RSA-AES128-GCM-SHA256:DHE-RSA-AES256-GCM-SHA384:DHE-RSA-CHACHA20-POLY1305"

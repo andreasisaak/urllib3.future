@@ -24,7 +24,13 @@ from urllib3.contrib.resolver import (
     ProtocolResolver,
     ResolverDescription,
 )
+from urllib3._constant import (
+    IP_LINUX_MTU_DISCOVER,
+    IPV6_LINUX_MTU_DISCOVER,
+    LINUX_PMTUDISC_PROBE,
+)
 from urllib3.contrib.resolver._cache import AddrInfo
+from urllib3.util.connection import HAS_IPV6
 from urllib3.contrib.resolver.doh import HTTPSResolver
 from urllib3.contrib.resolver.dot import TLSResolver  # noqa: E402
 from urllib3.contrib.resolver.dou import PlainResolver  # noqa: E402
@@ -3013,3 +3019,47 @@ def test_udp_answer_collected_at_read_lock_deadline(
     finally:
         dns_udp_server.respond.set()
         resolver.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux socket option")
+@pytest.mark.parametrize(
+    "family, host, level, option",
+    [
+        (socket.AF_INET, "127.0.0.1", socket.IPPROTO_IP, IP_LINUX_MTU_DISCOVER),
+        (socket.AF_INET6, "::1", socket.IPPROTO_IPV6, IPV6_LINUX_MTU_DISCOVER),
+    ],
+)
+def test_udp_connection_does_not_fragment(
+    family: socket.AddressFamily, host: str, level: int, option: int
+) -> None:
+    """QUIC datagrams must not be fragmented (RFC 9000 section 14).
+
+    Without DF the kernel splits a DPLPMTUD probe above the path MTU into IP
+    fragments instead of dropping it; some servers answer those with a
+    stateless reset.
+    """
+    if family == socket.AF_INET6 and not HAS_IPV6:
+        pytest.skip("IPv6 unavailable")
+    with socket.socket(family, socket.SOCK_DGRAM) as peer:
+        peer.bind((host, 0))
+        sock = SystemResolver().create_connection(
+            peer.getsockname()[:2], socket_kind=socket.SOCK_DGRAM
+        )
+        try:
+            assert sock.getsockopt(level, option) == LINUX_PMTUDISC_PROBE
+        finally:
+            sock.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux socket option")
+def test_tcp_connection_keeps_kernel_path_mtu_discovery() -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as peer:
+        peer.bind(("127.0.0.1", 0))
+        peer.listen(1)
+        sock = SystemResolver().create_connection(peer.getsockname()[:2])
+        try:
+            assert sock.getsockopt(socket.IPPROTO_IP, IP_LINUX_MTU_DISCOVER) != (
+                LINUX_PMTUDISC_PROBE
+            )
+        finally:
+            sock.close()

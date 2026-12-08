@@ -19,7 +19,12 @@ if sys.platform == "wasi":
     except ImportError:
         pass
 
-from ..._constant import UDP_LINUX_GRO
+from ..._constant import (
+    IP_LINUX_MTU_DISCOVER,
+    IPV6_LINUX_MTU_DISCOVER,
+    LINUX_PMTUDISC_PROBE,
+    UDP_LINUX_GRO,
+)
 from ..._typing import _TYPE_SOCKET_OPTIONS, _TYPE_TIMEOUT_INTERNAL
 from ...exceptions import LocationParseError
 from ...util.connection import (
@@ -292,6 +297,24 @@ class BaseResolver(metaclass=ABCMeta):
                         sock.setsockopt(socket.SOL_UDP, UDP_LINUX_GRO, 1)
                     except OSError:  # Defensive: oh, well(...) anyway!
                         pass
+
+                    # Never let the kernel fragment a QUIC datagram (RFC 9000
+                    # section 14). The asyncio transport gets this from
+                    # quinn-udp. Without it, an oversized DPLPMTUD probe is
+                    # split into IP fragments instead of being dropped, and
+                    # some servers answer the fragments with a stateless reset.
+                    if af == socket.AF_INET6:
+                        sock.setsockopt(
+                            socket.IPPROTO_IPV6,
+                            IPV6_LINUX_MTU_DISCOVER,
+                            LINUX_PMTUDISC_PROBE,
+                        )
+                    else:
+                        sock.setsockopt(
+                            socket.IPPROTO_IP,
+                            IP_LINUX_MTU_DISCOVER,
+                            LINUX_PMTUDISC_PROBE,
+                        )
 
                 # If provided, set socket level options before connecting.
                 _set_socket_options(sock, socket_options)
